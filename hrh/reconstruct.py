@@ -313,10 +313,14 @@ def render(pred_paths: list[str], emb: dict, test_paths: list[str], out_dir: str
            steps: int = 30, guidance: float = 4.0) -> None:
     import torch
     from diffusers import KandinskyV22Pipeline
-    figs = os.path.join(out_dir, "images")
+    figs = os.path.join(out_dir, "images_v2")
     os.makedirs(figs, exist_ok=True)
     mu = emb["train"].mean(0)
     norm = float(np.linalg.norm(emb["train"], axis=1).mean())
+    # Noise shrinks the fitted scale, so the decoded deviation from the mean embedding is
+    # tiny and every picture becomes the average image. Restore the typical deviation
+    # size; the direction (all the information that came from the brain) is unchanged.
+    dev = float(np.linalg.norm(emb["train"] - mu, axis=1).mean())
     preds = [np.load(p) for p in pred_paths]
     jobs = [("true", None, i) for i in SHOW]
     jobs += [(m, w, i) for m in ("rotation", "ridge") for w in WINDOWS for i in SHOW]
@@ -329,7 +333,8 @@ def render(pred_paths: list[str], emb: dict, test_paths: list[str], out_dir: str
             if m == "true":
                 e = emb["test"][i]
             else:
-                e = np.mean([p[f"{w}_{m}"][i] for p in preds], 0) + mu
+                c = np.mean([p[f"{w}_{m}"][i] for p in preds], 0)
+                e = mu + c / np.linalg.norm(c) * dev
                 e = e / np.linalg.norm(e) * norm
             g = torch.Generator("cuda").manual_seed(int(i))
             img = pipe(image_embeds=torch.tensor(e[None]).half().cuda(), negative_image_embeds=neg,
